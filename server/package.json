@@ -2,6 +2,7 @@
   "name": "toy-language-lsp-server",
   "description": "Language server for the Toy language",
   "version": "0.1.0",
+  "author": "Auto (Cursor Agent)",
   "license": "MIT",
   "engines": {
     "node": "*"

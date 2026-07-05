@@ -118,6 +118,10 @@ You can add a GitHub Actions workflow that runs `vsce publish` on release tags u
 | `npm run package` | Create `.vsix` package |
 | `npm run publish:marketplace` | Publish to VS Code Marketplace |
 
+## Author
+
+Auto (Cursor Agent)
+
 ## License
 
 MIT

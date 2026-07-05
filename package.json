@@ -4,7 +4,12 @@
   "description": "Basic syntax and semantic support for the Toy language via LSP.",
   "version": "0.1.0",
   "publisher": "your-publisher",
+  "author": "Auto (Cursor Agent)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/at445/toy-language-lsp.git"
+  },
   "engines": {
     "vscode": "^1.100.0"
   },
