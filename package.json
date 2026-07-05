@@ -1,0 +1,75 @@
+{
+  "name": "toy-language-lsp",
+  "displayName": "Toy Language",
+  "description": "Basic syntax and semantic support for the Toy language via LSP.",
+  "version": "0.1.0",
+  "publisher": "your-publisher",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "toy",
+    "lsp",
+    "language-server"
+  ],
+  "activationEvents": [
+    "onLanguage:toylang"
+  ],
+  "main": "./client/out/extension",
+  "contributes": {
+    "languages": [
+      {
+        "id": "toylang",
+        "aliases": [
+          "Toy",
+          "toylang"
+        ],
+        "extensions": [
+          ".toy"
+        ],
+        "configuration": "./client/language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "toylang",
+        "scopeName": "source.toylang",
+        "path": "./client/syntaxes/toylang.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "type": "object",
+      "title": "Toy Language",
+      "properties": {
+        "toyLanguage.trace.server": {
+          "scope": "window",
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces communication between VS Code and the Toy language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -b",
+    "watch": "tsc -b -w",
+    "postinstall": "cd client && npm install && cd ../server && npm install && cd ..",
+    "package": "vsce package",
+    "publish:marketplace": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@vscode/vsce": "^3.2.1",
+    "typescript": "^5.9.2"
+  }
+}

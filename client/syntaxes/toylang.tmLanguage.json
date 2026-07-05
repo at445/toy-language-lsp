@@ -1,0 +1,71 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinringert/language-json-schema/master/schemas/tmLanguage.schema.json",
+  "name": "Toy Language",
+  "scopeName": "source.toylang",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#literals" },
+    { "include": "#identifiers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.toylang",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.toylang",
+          "match": "\\b(if|else|while|return)\\b"
+        },
+        {
+          "name": "constant.language.boolean.toylang",
+          "match": "\\b(true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.toylang",
+          "match": "\\b(int|void|bool)\\b"
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "name": "constant.numeric.toylang",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "name": "entity.name.function.toylang",
+          "match": "(?<=\\b(?:int|void|bool)\\s+)[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        },
+        {
+          "name": "variable.other.toylang",
+          "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.toylang",
+          "match": "(==|!=|<=|>=|&&|\\|\\||[<>+\\-*/=!])"
+        }
+      ]
+    }
+  }
+}

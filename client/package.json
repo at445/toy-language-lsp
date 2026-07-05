@@ -1,0 +1,15 @@
+{
+  "name": "toy-language-lsp-client",
+  "description": "VS Code client for the Toy language server",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.100.0"
+  }
+}
