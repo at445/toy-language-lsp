@@ -5,7 +5,8 @@
   "patterns": [
     { "include": "#comments" },
     { "include": "#keywords" },
-    { "include": "#types" },
+    { "include": "#tensor-types" },
+    { "include": "#builtins" },
     { "include": "#literals" },
     { "include": "#identifiers" },
     { "include": "#operators" }
@@ -13,6 +14,10 @@
   "repository": {
     "comments": {
       "patterns": [
+        {
+          "name": "comment.line.number-sign.toylang",
+          "match": "#.*$"
+        },
         {
           "name": "comment.line.double-slash.toylang",
           "match": "//.*$"
@@ -23,19 +28,23 @@
       "patterns": [
         {
           "name": "keyword.control.toylang",
-          "match": "\\b(if|else|while|return)\\b"
-        },
-        {
-          "name": "constant.language.boolean.toylang",
-          "match": "\\b(true|false)\\b"
+          "match": "\\b(def|var|return)\\b"
         }
       ]
     },
-    "types": {
+    "tensor-types": {
       "patterns": [
         {
-          "name": "storage.type.toylang",
-          "match": "\\b(int|void|bool)\\b"
+          "name": "entity.name.type.tensor.toylang",
+          "match": "(?<=\\bvar\\s+[A-Za-z_][A-Za-z0-9_]*)\\s*<(?:\\s*\\d+\\s*,?)+\\s*>"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.toylang",
+          "match": "\\b(print|transpose)\\b(?=\\s*\\()"
         }
       ]
     },
@@ -43,7 +52,7 @@
       "patterns": [
         {
           "name": "constant.numeric.toylang",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b\\d+(?:\\.\\d+)?\\b"
         }
       ]
     },
@@ -51,7 +60,7 @@
       "patterns": [
         {
           "name": "entity.name.function.toylang",
-          "match": "(?<=\\b(?:int|void|bool)\\s+)[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()"
+          "match": "(?<=\\bdef\\s+)[A-Za-z_][A-Za-z0-9_]*"
         },
         {
           "name": "variable.other.toylang",
@@ -63,7 +72,7 @@
       "patterns": [
         {
           "name": "keyword.operator.toylang",
-          "match": "(==|!=|<=|>=|&&|\\|\\||[<>+\\-*/=!])"
+          "match": "(@|[+\\-*/=<>])"
         }
       ]
     }

@@ -4,33 +4,36 @@ A VS Code extension that provides basic syntax highlighting, diagnostics, and go
 
 ## Language Overview
 
-Toy is a Tiny/C-Minus style teaching language.
+Toy is a tensor-oriented language aligned with the LucidNPU frontend and MLIR lowering tests.
 
 - **File extension**: `.toy`
-- **Types**: `int`, `void`, `bool`
-- **Keywords**: `if`, `else`, `while`, `return`, `true`, `false`
-- **Comments**: `//` line comments
+- **Functions**: `def main() { ... }`
+- **Variables**: `var name = expr` or `var name<2, 3> = expr` with explicit `TensorType` shape
+- **Tensor literals**: `[1, 2, 3]`, `[[1, 2], [3, 4]]`
+- **Operators**: `+`, `-`, `*`, `/`, `@` (matrix multiply)
+- **Builtins**: `print()`, `transpose()`
+- **Comments**: `#` or `//`
+
+Values lower to MLIR tensor types such as `tensor<f64>`, `tensor<3xf64>`, and `tensor<2x3xf64>`.
 
 Example:
 
 ```toy
-int factorial(int n) {
-    if (n <= 1) {
-        return 1;
-    }
-    return n * factorial(n - 1);
-}
-
-void main() {
-    int x = factorial(5);
+def main() {
+  var a = 1;
+  var b = [1, 2, 3];
+  var mat<2, 3> = [1, 2, 3, 4, 5, 6];
+  return mat;
 }
 ```
 
 ## Features
 
 - Syntax highlighting via TextMate grammar
-- Syntax and semantic diagnostics (undefined identifiers, duplicate definitions, invalid `void` variables, return type issues)
+- Syntax highlighting for `def`, `var`, tensor literals, `TensorType` shape annotations (`<2, 3>`), and `@`
+- Syntax and semantic diagnostics (undefined identifiers, duplicate definitions, builtin arity)
 - Go to definition for functions, variables, and parameters
+- Hover on `TensorType` shape annotations to show MLIR-style tensor types (e.g. `tensor<2x3xf64>`)
 
 ## Project Structure
 

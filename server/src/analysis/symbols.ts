@@ -5,16 +5,8 @@ import {
 	Parameter,
 	Program,
 	Statement,
-	TypeName,
+	VarDecl,
 } from '../language/ast';
-
-export type SymbolKind = 'Function' | 'Variable' | 'Parameter';
-
-export interface Symbol {
-	kind: SymbolKind;
-	name: string;
-	type: TypeName;
-}
 
 export interface SymbolTable {
 	functions: Map<string, FunctionDecl>;
@@ -32,49 +24,17 @@ export function lookupFunction(table: SymbolTable, name: string): FunctionDecl |
 	return table.functions.get(name);
 }
 
-function collectReferencesInBlock(block: Block, onIdentifier: (name: string) => void): void {
+export function collectVarDeclsInBlock(block: Block): VarDecl[] {
+	const decls: VarDecl[] = [];
 	for (const stmt of block.statements) {
-		collectReferencesInStatement(stmt, onIdentifier);
+		if (stmt.kind === 'VarDecl') {
+			decls.push(stmt);
+		}
 	}
+	return decls;
 }
 
-function collectReferencesInStatement(stmt: Statement, onIdentifier: (name: string) => void): void {
-	switch (stmt.kind) {
-		case 'Block':
-			collectReferencesInBlock(stmt, onIdentifier);
-			break;
-		case 'VarDecl':
-			if (stmt.initializer) {
-				collectReferencesInExpression(stmt.initializer, onIdentifier);
-			}
-			break;
-		case 'AssignStmt':
-			onIdentifier(stmt.name);
-			collectReferencesInExpression(stmt.value, onIdentifier);
-			break;
-		case 'IfStmt':
-			collectReferencesInExpression(stmt.condition, onIdentifier);
-			collectReferencesInStatement(stmt.thenBranch, onIdentifier);
-			if (stmt.elseBranch) {
-				collectReferencesInStatement(stmt.elseBranch, onIdentifier);
-			}
-			break;
-		case 'WhileStmt':
-			collectReferencesInExpression(stmt.condition, onIdentifier);
-			collectReferencesInStatement(stmt.body, onIdentifier);
-			break;
-		case 'ReturnStmt':
-			if (stmt.value) {
-				collectReferencesInExpression(stmt.value, onIdentifier);
-			}
-			break;
-		case 'ExprStmt':
-			collectReferencesInExpression(stmt.expression, onIdentifier);
-			break;
-	}
-}
-
-function collectReferencesInExpression(expr: Expression, onIdentifier: (name: string) => void): void {
+export function collectReferencesInExpression(expr: Expression, onIdentifier: (name: string) => void): void {
 	switch (expr.kind) {
 		case 'IdentifierExpr':
 			onIdentifier(expr.name);
@@ -83,16 +43,33 @@ function collectReferencesInExpression(expr: Expression, onIdentifier: (name: st
 			collectReferencesInExpression(expr.left, onIdentifier);
 			collectReferencesInExpression(expr.right, onIdentifier);
 			break;
-		case 'UnaryExpr':
-			collectReferencesInExpression(expr.operand, onIdentifier);
-			break;
 		case 'CallExpr':
-			collectReferencesInExpression(expr.callee, onIdentifier);
 			for (const arg of expr.args) {
 				collectReferencesInExpression(arg, onIdentifier);
 			}
 			break;
-		case 'LiteralExpr':
+		case 'TensorLiteralExpr':
+			for (const element of expr.elements) {
+				collectReferencesInExpression(element, onIdentifier);
+			}
+			break;
+		case 'NumberExpr':
+			break;
+	}
+}
+
+export function collectReferencesInStatement(stmt: Statement, onIdentifier: (name: string) => void): void {
+	switch (stmt.kind) {
+		case 'VarDecl':
+			collectReferencesInExpression(stmt.initializer, onIdentifier);
+			break;
+		case 'ReturnStmt':
+			if (stmt.value) {
+				collectReferencesInExpression(stmt.value, onIdentifier);
+			}
+			break;
+		case 'ExprStmt':
+			collectReferencesInExpression(stmt.expression, onIdentifier);
 			break;
 	}
 }

@@ -1,15 +1,16 @@
 import {
+	Block,
 	Expression,
 	FunctionDecl,
 	Program,
-	ReturnStmt,
 	SourceRange,
 	Statement,
-	TypeName,
+	TensorType,
 	VarDecl,
 } from '../language/ast';
 import { ParseError } from '../language/parser';
 import { LexError } from '../language/lexer';
+import { BUILTIN_CALLS } from '../language/tokens';
 import { SymbolTable, lookupFunction } from './symbols';
 
 export interface AnalysisDiagnostic {
@@ -27,19 +28,10 @@ export function collectDiagnostics(
 	const diagnostics: AnalysisDiagnostic[] = [];
 
 	for (const error of lexErrors) {
-		diagnostics.push({
-			message: error.message,
-			range: error.range,
-			severity: 'error',
-		});
+		diagnostics.push({ message: error.message, range: error.range, severity: 'error' });
 	}
-
 	for (const error of parseErrors) {
-		diagnostics.push({
-			message: error.message,
-			range: error.range,
-			severity: 'error',
-		});
+		diagnostics.push({ message: error.message, range: error.range, severity: 'error' });
 	}
 
 	if (!program || !symbolTable) {
@@ -47,53 +39,40 @@ export function collectDiagnostics(
 	}
 
 	diagnostics.push(...checkDuplicateFunctions(program));
-	diagnostics.push(...checkSemanticIssues(program, symbolTable));
+	for (const fn of program.functions) {
+		diagnostics.push(...checkBlock(fn.body, fn, symbolTable, new Map()));
+	}
 
 	return diagnostics;
 }
 
 function checkDuplicateFunctions(program: Program): AnalysisDiagnostic[] {
 	const diagnostics: AnalysisDiagnostic[] = [];
-	const seen = new Map<string, FunctionDecl>();
-
+	const seen = new Set<string>();
 	for (const fn of program.functions) {
-		const previous = seen.get(fn.name);
-		if (previous) {
+		if (seen.has(fn.name)) {
 			diagnostics.push({
 				message: `Duplicate function definition '${fn.name}'`,
 				range: fn.nameRange,
 				severity: 'error',
 			});
-		} else {
-			seen.set(fn.name, fn);
 		}
+		seen.add(fn.name);
 	}
-
-	return diagnostics;
-}
-
-function checkSemanticIssues(program: Program, symbolTable: SymbolTable): AnalysisDiagnostic[] {
-	const diagnostics: AnalysisDiagnostic[] = [];
-
-	for (const fn of program.functions) {
-		diagnostics.push(...checkBlock(fn.body, fn, program, symbolTable));
-	}
-
 	return diagnostics;
 }
 
 function checkBlock(
-	block: { statements: Statement[] },
+	block: Block,
 	enclosingFunction: FunctionDecl,
-	program: Program,
 	symbolTable: SymbolTable,
-	locals: Map<string, TypeName> = new Map()
+	locals: Map<string, VarDecl>
 ): AnalysisDiagnostic[] {
 	const diagnostics: AnalysisDiagnostic[] = [];
 	const scopeLocals = new Map(locals);
 
 	for (const stmt of block.statements) {
-		diagnostics.push(...checkStatement(stmt, enclosingFunction, program, symbolTable, scopeLocals));
+		diagnostics.push(...checkStatement(stmt, enclosingFunction, symbolTable, scopeLocals));
 	}
 
 	return diagnostics;
@@ -102,49 +81,27 @@ function checkBlock(
 function checkStatement(
 	stmt: Statement,
 	enclosingFunction: FunctionDecl,
-	program: Program,
 	symbolTable: SymbolTable,
-	locals: Map<string, TypeName>
+	locals: Map<string, VarDecl>
 ): AnalysisDiagnostic[] {
 	switch (stmt.kind) {
-		case 'Block':
-			return checkBlock(stmt, enclosingFunction, program, symbolTable, new Map(locals));
 		case 'VarDecl':
-			return checkVarDecl(stmt, enclosingFunction, program, symbolTable, locals);
-		case 'AssignStmt':
-			return checkAssign(stmt, enclosingFunction, program, symbolTable, locals);
+			return checkVarDecl(stmt, enclosingFunction, symbolTable, locals);
 		case 'ReturnStmt':
-			return checkReturn(stmt, enclosingFunction);
-		case 'IfStmt': {
-			const diagnostics = [
-				...checkExpression(stmt.condition, enclosingFunction, program, symbolTable, locals),
-				...checkStatement(stmt.thenBranch, enclosingFunction, program, symbolTable, locals),
-			];
-			if (stmt.elseBranch) {
-				diagnostics.push(
-					...checkStatement(stmt.elseBranch, enclosingFunction, program, symbolTable, locals)
-				);
+			if (stmt.value) {
+				return checkExpression(stmt.value, enclosingFunction, symbolTable, locals);
 			}
-			return diagnostics;
-		}
-		case 'WhileStmt':
-			return [
-				...checkExpression(stmt.condition, enclosingFunction, program, symbolTable, locals),
-				...checkStatement(stmt.body, enclosingFunction, program, symbolTable, locals),
-			];
-		case 'ExprStmt':
-			return checkExpression(stmt.expression, enclosingFunction, program, symbolTable, locals);
-		default:
 			return [];
+		case 'ExprStmt':
+			return checkExpression(stmt.expression, enclosingFunction, symbolTable, locals);
 	}
 }
 
 function checkVarDecl(
 	stmt: VarDecl,
 	enclosingFunction: FunctionDecl,
-	program: Program,
 	symbolTable: SymbolTable,
-	locals: Map<string, TypeName>
+	locals: Map<string, VarDecl>
 ): AnalysisDiagnostic[] {
 	const diagnostics: AnalysisDiagnostic[] = [];
 
@@ -156,135 +113,74 @@ function checkVarDecl(
 		});
 	}
 
-	if (stmt.type === 'void') {
-		diagnostics.push({
-			message: "Variables cannot have type 'void'",
-			range: stmt.typeRange,
-			severity: 'error',
-		});
-	}
-
-	if (stmt.initializer) {
-		diagnostics.push(
-			...checkExpression(stmt.initializer, enclosingFunction, program, symbolTable, locals)
-		);
-	}
-
-	locals.set(stmt.name, stmt.type);
-	return diagnostics;
-}
-
-function checkAssign(
-	stmt: { name: string; nameRange: SourceRange; value: Expression },
-	enclosingFunction: FunctionDecl,
-	program: Program,
-	symbolTable: SymbolTable,
-	locals: Map<string, TypeName>
-): AnalysisDiagnostic[] {
-	const diagnostics = checkExpression(stmt.value, enclosingFunction, program, symbolTable, locals);
-	const symbolType = locals.get(stmt.name) ?? lookupLocalOrGlobal(stmt.name, enclosingFunction, symbolTable)?.type;
-
-	if (!symbolType) {
-		diagnostics.push({
-			message: `Undefined identifier '${stmt.name}'`,
-			range: stmt.nameRange,
-			severity: 'error',
-		});
-	}
-
-	return diagnostics;
-}
-
-function checkReturn(stmt: ReturnStmt, enclosingFunction: FunctionDecl): AnalysisDiagnostic[] {
-	const diagnostics: AnalysisDiagnostic[] = [];
-	const returnType = enclosingFunction.type;
-
-	if (returnType === 'void' && stmt.value) {
-		diagnostics.push({
-			message: "Void functions cannot return a value",
-			range: stmt.range,
-			severity: 'error',
-		});
-	}
-
-	if (returnType !== 'void' && !stmt.value) {
-		diagnostics.push({
-			message: `Function '${enclosingFunction.name}' must return a value`,
-			range: stmt.range,
-			severity: 'error',
-		});
-	}
-
+	diagnostics.push(...checkExpression(stmt.initializer, enclosingFunction, symbolTable, locals));
+	locals.set(stmt.name, stmt);
 	return diagnostics;
 }
 
 function checkExpression(
 	expr: Expression,
 	enclosingFunction: FunctionDecl,
-	program: Program,
 	symbolTable: SymbolTable,
-	locals: Map<string, TypeName>
+	locals: Map<string, VarDecl>
 ): AnalysisDiagnostic[] {
 	switch (expr.kind) {
 		case 'IdentifierExpr': {
 			if (locals.has(expr.name)) {
 				return [];
 			}
-			const symbol = lookupLocalOrGlobal(expr.name, enclosingFunction, symbolTable);
-			if (!symbol) {
-				return [{
-					message: `Undefined identifier '${expr.name}'`,
-					range: expr.nameRange,
-					severity: 'error',
-				}];
+			const param = enclosingFunction.params.find((candidate) => candidate.name === expr.name);
+			if (param) {
+				return [];
 			}
-			return [];
+			if (lookupFunction(symbolTable, expr.name)) {
+				return [];
+			}
+			return [{
+				message: `Undefined identifier '${expr.name}'`,
+				range: expr.nameRange,
+				severity: 'error',
+			}];
 		}
 		case 'BinaryExpr':
 			return [
-				...checkExpression(expr.left, enclosingFunction, program, symbolTable, locals),
-				...checkExpression(expr.right, enclosingFunction, program, symbolTable, locals),
+				...checkExpression(expr.left, enclosingFunction, symbolTable, locals),
+				...checkExpression(expr.right, enclosingFunction, symbolTable, locals),
 			];
-		case 'UnaryExpr':
-			return checkExpression(expr.operand, enclosingFunction, program, symbolTable, locals);
 		case 'CallExpr': {
-			const diagnostics = [
-				...checkExpression(expr.callee, enclosingFunction, program, symbolTable, locals),
-			];
-			for (const arg of expr.args) {
-				diagnostics.push(...checkExpression(arg, enclosingFunction, program, symbolTable, locals));
+			const diagnostics = expr.args.flatMap((arg) =>
+				checkExpression(arg, enclosingFunction, symbolTable, locals)
+			);
+			if (!BUILTIN_CALLS.has(expr.callee) && !lookupFunction(symbolTable, expr.callee)) {
+				diagnostics.push({
+					message: `Undefined function '${expr.callee}'`,
+					range: expr.calleeRange,
+					severity: 'error',
+				});
 			}
-			if (expr.callee.kind === 'IdentifierExpr') {
-				const fn = lookupFunction(symbolTable, expr.callee.name);
-				if (!fn) {
-					diagnostics.push({
-						message: `Undefined function '${expr.callee.name}'`,
-						range: expr.callee.nameRange,
-						severity: 'error',
-					});
-				}
+			if (expr.callee === 'print' && expr.args.length !== 1) {
+				diagnostics.push({
+					message: 'print() expects exactly one argument',
+					range: expr.range,
+					severity: 'error',
+				});
+			}
+			if (expr.callee === 'transpose' && expr.args.length !== 1) {
+				diagnostics.push({
+					message: 'transpose() expects exactly one argument',
+					range: expr.range,
+					severity: 'error',
+				});
 			}
 			return diagnostics;
 		}
-		case 'LiteralExpr':
+		case 'TensorLiteralExpr':
+			return expr.elements.flatMap((element) =>
+				checkExpression(element, enclosingFunction, symbolTable, locals)
+			);
+		case 'NumberExpr':
 			return [];
 	}
-}
-
-function lookupLocalOrGlobal(
-	name: string,
-	enclosingFunction: FunctionDecl,
-	symbolTable: SymbolTable
-): { type: TypeName; nameRange: SourceRange } | undefined {
-	const param = enclosingFunction.params.find((candidate) => candidate.name === name);
-	if (param) {
-		return { type: param.type, nameRange: param.nameRange };
-	}
-	const fn = lookupFunction(symbolTable, name);
-	if (fn) {
-		return { type: fn.type, nameRange: fn.nameRange };
-	}
-	return undefined;
 }
 
 export function findIdentifierAtOffset(text: string, offset: number): { name: string; range: SourceRange } | undefined {
@@ -299,4 +195,29 @@ export function findIdentifierAtOffset(text: string, offset: number): { name: st
 		}
 	}
 	return result;
+}
+
+export function getTensorTypeAtOffset(program: Program, offset: number): TensorType | undefined {
+	for (const fn of program.functions) {
+		if (offset < fn.range.start || offset > fn.range.end) {
+			continue;
+		}
+		const type = findTensorTypeInBlock(fn.body, offset);
+		if (type) {
+			return type;
+		}
+	}
+	return undefined;
+}
+
+function findTensorTypeInBlock(block: Block, offset: number): TensorType | undefined {
+	for (const stmt of block.statements) {
+		if (stmt.kind !== 'VarDecl' || !stmt.tensorType) {
+			continue;
+		}
+		if (offset >= stmt.tensorType.range.start && offset <= stmt.tensorType.range.end) {
+			return stmt.tensorType;
+		}
+	}
+	return undefined;
 }

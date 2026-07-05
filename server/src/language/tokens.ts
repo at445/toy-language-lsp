@@ -3,10 +3,8 @@ import { SourceRange } from './ast';
 export enum TokenKind {
 	EOF = 'EOF',
 	Identifier = 'Identifier',
-	Integer = 'Integer',
-	Type = 'Type',
+	Number = 'Number',
 	Keyword = 'Keyword',
-	Boolean = 'Boolean',
 	Operator = 'Operator',
 	Punctuation = 'Punctuation',
 }
@@ -17,16 +15,7 @@ export interface Token {
 	range: SourceRange;
 }
 
-export const KEYWORDS = new Set([
-	'if',
-	'else',
-	'while',
-	'return',
-	'true',
-	'false',
-]);
-
-export const TYPES = new Set(['int', 'void', 'bool']);
+export const KEYWORDS = new Set(['def', 'var', 'return']);
 
 export const PUNCTUATION = new Set([
 	'(',
@@ -37,21 +26,10 @@ export const PUNCTUATION = new Set([
 	']',
 	',',
 	';',
-]);
-
-export const OPERATORS = [
-	'==',
-	'!=',
-	'<=',
-	'>=',
-	'&&',
-	'||',
 	'<',
 	'>',
-	'+',
-	'-',
-	'*',
-	'/',
-	'=',
-	'!',
-];
+]);
+
+export const OPERATORS = ['@', '+', '-', '*', '/', '='];
+
+export const BUILTIN_CALLS = new Set(['print', 'transpose']);

@@ -1,0 +1,11 @@
+# RUN: lucid-c %s -emit=mlir 2>&1 | FileCheck %s
+#
+# ReshapeOp: explicit TensorType annotation on var reshapes the initializer.
+
+def main() {
+  var mat<2, 3> = [1, 2, 3, 4, 5, 6];
+  var transposed<3, 2> = [[1, 2, 3], [4, 5, 6]];
+  var flat<6> = [[1, 2], [3, 4], [5, 6]];
+  var one<1> = 1;
+  return mat;
+}

@@ -1,16 +1,17 @@
 import {
+	BinaryExpr,
 	Block,
 	Expression,
 	FunctionDecl,
-	IfStmt,
+	NumberExpr,
 	Parameter,
 	Program,
 	ReturnStmt,
 	SourceRange,
 	Statement,
-	TypeName,
+	TensorLiteralExpr,
+	TensorType,
 	VarDecl,
-	WhileStmt,
 } from './ast';
 import { Token, TokenKind } from './tokens';
 
@@ -41,81 +42,89 @@ class Parser {
 
 		while (!this.isAtEnd()) {
 			try {
-				functions.push(this.parseFunctionDecl());
+				const fn = this.parseDefinition();
+				if (fn) {
+					functions.push(fn);
+				}
 			} catch {
 				this.synchronizeTopLevel();
 			}
 		}
 
-		const end = this.previous().range.end;
 		return {
 			program: {
 				kind: 'Program',
 				functions,
-				range: { start, end },
+				range: { start, end: this.previous().range.end },
 			},
 			errors: this.errors,
 		};
 	}
 
-	private parseFunctionDecl(): FunctionDecl {
+	private parseDefinition(): FunctionDecl | undefined {
 		const start = this.current().range.start;
-		const typeToken = this.consumeType('Expected return type');
+		this.consumeKeyword('def');
 		const nameToken = this.consume(TokenKind.Identifier, 'Expected function name');
 		this.consumePunctuation('(');
-		const params = this.parseParameterList();
+
+		const params: Parameter[] = [];
+		if (!this.checkPunctuation(')')) {
+			do {
+				const paramToken = this.consume(TokenKind.Identifier, 'Expected parameter name');
+				params.push({
+					kind: 'Parameter',
+					name: paramToken.lexeme,
+					nameRange: paramToken.range,
+					range: paramToken.range,
+				});
+			} while (this.matchPunctuation(','));
+		}
+
 		this.consumePunctuation(')');
 		const body = this.parseBlock();
-		const end = body.range.end;
+		if (!body) {
+			return undefined;
+		}
 
 		return {
 			kind: 'FunctionDecl',
-			type: typeToken.lexeme as TypeName,
-			typeRange: typeToken.range,
 			name: nameToken.lexeme,
 			nameRange: nameToken.range,
 			params,
 			body,
-			range: { start, end },
+			range: { start, end: body.range.end },
 		};
 	}
 
-	private parseParameterList(): Parameter[] {
-		const params: Parameter[] = [];
-		if (this.checkPunctuation(')')) {
-			return params;
+	private parseBlock(): Block | undefined {
+		const start = this.consumePunctuation('{').range.start;
+
+		const statements: Statement[] = [];
+		while (this.matchPunctuation(';')) {
+			// swallow empty statements
 		}
 
-		do {
-			const start = this.current().range.start;
-			const typeToken = this.consumeType('Expected parameter type');
-			const nameToken = this.consume(TokenKind.Identifier, 'Expected parameter name');
-			params.push({
-				kind: 'Parameter',
-				type: typeToken.lexeme as TypeName,
-				typeRange: typeToken.range,
-				name: nameToken.lexeme,
-				nameRange: nameToken.range,
-				range: { start, end: nameToken.range.end },
-			});
-		} while (this.matchPunctuation(','));
-
-		return params;
-	}
-
-	private parseBlock(): Block {
-		const start = this.consumePunctuation('{').range.start;
-		const statements: Statement[] = [];
-
 		while (!this.checkPunctuation('}') && !this.isAtEnd()) {
-			try {
-				statements.push(this.parseStatement());
-			} catch {
+			const stmt = this.parseStatement();
+			if (!stmt) {
 				this.synchronizeStatement();
+				continue;
+			}
+			statements.push(stmt);
+			if (!this.matchPunctuation(';')) {
+				this.error("Expected ';' after statement", this.current().range);
+				this.synchronizeStatement();
+			}
+			while (this.matchPunctuation(';')) {
+				// swallow empty statements
 			}
 		}
 
 		const close = this.consumePunctuation('}');
+		if (!close) {
+			return undefined;
+		}
+
 		return {
 			kind: 'Block',
 			statements,
@@ -123,25 +132,18 @@ class Parser {
 		};
 	}
 
-	private parseStatement(): Statement {
-		if (this.checkPunctuation('{')) {
-			return this.parseBlock();
-		}
-		if (this.checkKeyword('if')) {
-			return this.parseIfStmt();
-		}
-		if (this.checkKeyword('while')) {
-			return this.parseWhileStmt();
+	private parseStatement(): Statement | undefined {
+		if (this.checkKeyword('var')) {
+			return this.parseVarDecl();
 		}
 		if (this.checkKeyword('return')) {
 			return this.parseReturnStmt();
 		}
-		if (this.checkType()) {
-			return this.parseVarDecl();
-		}
 
 		const expr = this.parseExpression();
-		this.consumePunctuation(';');
+		if (!expr) {
+			return undefined;
+		}
 		return {
 			kind: 'ExprStmt',
 			expression: expr,
@@ -149,47 +151,71 @@ class Parser {
 		};
 	}
 
-	private parseIfStmt(): IfStmt {
-		const start = this.consumeKeyword('if').range.start;
-		this.consumePunctuation('(');
-		const condition = this.parseExpression();
-		this.consumePunctuation(')');
-		const thenBranch = this.parseStatement();
-		let elseBranch: Statement | undefined;
-		if (this.matchKeyword('else')) {
-			elseBranch = this.parseStatement();
+	private parseVarDecl(): VarDecl | undefined {
+		const start = this.consumeKeyword('var').range.start;
+
+		const nameToken = this.consume(TokenKind.Identifier, 'Expected variable name');
+
+		let tensorType: TensorType | undefined;
+		if (this.checkPunctuation('<')) {
+			tensorType = this.parseTensorType();
+			if (!tensorType) {
+				return undefined;
+			}
 		}
-		const end = (elseBranch ?? thenBranch).range.end;
+
+		if (!this.matchOperator('=')) {
+			this.error("Expected '=' in variable declaration", this.current().range);
+			return undefined;
+		}
+
+		const initializer = this.parseExpression();
+		if (!initializer) {
+			return undefined;
+		}
+
 		return {
-			kind: 'IfStmt',
-			condition,
-			thenBranch,
-			elseBranch,
-			range: { start, end },
+			kind: 'VarDecl',
+			name: nameToken.lexeme,
+			nameRange: nameToken.range,
+			tensorType,
+			initializer,
+			range: { start, end: initializer.range.end },
 		};
 	}
 
-	private parseWhileStmt(): WhileStmt {
-		const start = this.consumeKeyword('while').range.start;
-		this.consumePunctuation('(');
-		const condition = this.parseExpression();
-		this.consumePunctuation(')');
-		const body = this.parseStatement();
+	private parseTensorType(): TensorType | undefined {
+		const start = this.consumePunctuation('<').range.start;
+
+		const shape: number[] = [];
+		while (this.check(TokenKind.Number)) {
+			shape.push(Number(this.advance().lexeme));
+			if (this.checkPunctuation(',')) {
+				this.advance();
+			}
+		}
+
+		const close = this.consumePunctuation('>');
+		if (!close) {
+			return undefined;
+		}
+
 		return {
-			kind: 'WhileStmt',
-			condition,
-			body,
-			range: { start, end: body.range.end },
+			kind: 'TensorType',
+			shape,
+			range: { start, end: close.range.end },
 		};
 	}
 
-	private parseReturnStmt(): ReturnStmt {
+	private parseReturnStmt(): ReturnStmt | undefined {
 		const start = this.consumeKeyword('return').range.start;
+
 		let value: Expression | undefined;
-		if (!this.checkPunctuation(';')) {
+		if (!this.checkPunctuation(';') && !this.checkPunctuation('}')) {
 			value = this.parseExpression();
 		}
-		const end = this.consumePunctuation(';').range.end;
+
+		const end = value?.range.end ?? this.previous().range.end;
 		return {
 			kind: 'ReturnStmt',
 			value,
@@ -197,211 +223,79 @@ class Parser {
 		};
 	}
 
-	private parseVarDecl(): VarDecl {
-		const start = this.current().range.start;
-		const typeToken = this.consumeType('Expected variable type');
-		const nameToken = this.consume(TokenKind.Identifier, 'Expected variable name');
-		let initializer: Expression | undefined;
-		if (this.matchOperator('=')) {
-			initializer = this.parseExpression();
+	private parseExpression(): Expression | undefined {
+		return this.parseBinary(0);
+	}
+
+	private parseBinary(minPrecedence: number): Expression | undefined {
+		let left = this.parsePrimary();
+		if (!left) {
+			return undefined;
 		}
-		const end = this.consumePunctuation(';').range.end;
-		return {
-			kind: 'VarDecl',
-			type: typeToken.lexeme as TypeName,
-			typeRange: typeToken.range,
-			name: nameToken.lexeme,
-			nameRange: nameToken.range,
-			initializer,
-			range: { start, end },
-		};
+
+		while (true) {
+			const precedence = getOperatorPrecedence(this.current());
+			if (precedence < minPrecedence) {
+				break;
+			}
+
+			const operator = this.advance();
+			const right = this.parseBinary(precedence + 1);
+			if (!right) {
+				return undefined;
+			}
+
+			left = {
+				kind: 'BinaryExpr',
+				operator: operator.lexeme,
+				left,
+				right,
+				operatorRange: operator.range,
+				range: { start: left.range.start, end: right.range.end },
+			} satisfies BinaryExpr;
+		}
+
+		return left;
 	}
 
-	private parseExpression(): Expression {
-		return this.parseAssignment();
-	}
-
-	private parseAssignment(): Expression {
-		const expr = this.parseLogicOr();
-		if (this.matchOperator('=') && expr.kind === 'IdentifierExpr') {
-			const operator = this.previous();
-			const value = this.parseAssignment();
+	private parsePrimary(): Expression | undefined {
+		if (this.check(TokenKind.Number)) {
+			const token = this.advance();
 			return {
-				kind: 'BinaryExpr',
-				operator: '=',
-				left: expr,
-				right: value,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: value.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseLogicOr(): Expression {
-		let expr = this.parseLogicAnd();
-		while (this.matchOperator('||')) {
-			const operator = this.previous();
-			const right = this.parseLogicAnd();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: '||',
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseLogicAnd(): Expression {
-		let expr = this.parseEquality();
-		while (this.matchOperator('&&')) {
-			const operator = this.previous();
-			const right = this.parseEquality();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: '&&',
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseEquality(): Expression {
-		let expr = this.parseComparison();
-		while (this.matchOperators(['==', '!='])) {
-			const operator = this.previous();
-			const right = this.parseComparison();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: operator.lexeme,
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseComparison(): Expression {
-		let expr = this.parseAddition();
-		while (this.matchOperators(['<', '<=', '>', '>='])) {
-			const operator = this.previous();
-			const right = this.parseAddition();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: operator.lexeme,
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseAddition(): Expression {
-		let expr = this.parseMultiplication();
-		while (this.matchOperators(['+', '-'])) {
-			const operator = this.previous();
-			const right = this.parseMultiplication();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: operator.lexeme,
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseMultiplication(): Expression {
-		let expr = this.parseUnary();
-		while (this.matchOperators(['*', '/'])) {
-			const operator = this.previous();
-			const right = this.parseUnary();
-			expr = {
-				kind: 'BinaryExpr',
-				operator: operator.lexeme,
-				left: expr,
-				right,
-				operatorRange: operator.range,
-				range: { start: expr.range.start, end: right.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseUnary(): Expression {
-		if (this.matchOperators(['!', '-'])) {
-			const operator = this.previous();
-			const operand = this.parseUnary();
-			return {
-				kind: 'UnaryExpr',
-				operator: operator.lexeme,
-				operand,
-				operatorRange: operator.range,
-				range: { start: operator.range.start, end: operand.range.end },
-			};
-		}
-		return this.parseCall();
-	}
-
-	private parseCall(): Expression {
-		let expr = this.parsePrimary();
-		while (this.matchPunctuation('(')) {
-			const args = this.parseArgumentList();
-			const close = this.consumePunctuation(')');
-			expr = {
-				kind: 'CallExpr',
-				callee: expr,
-				args,
-				range: { start: expr.range.start, end: close.range.end },
-			};
-		}
-		return expr;
-	}
-
-	private parseArgumentList(): Expression[] {
-		const args: Expression[] = [];
-		if (this.checkPunctuation(')')) {
-			return args;
-		}
-		do {
-			args.push(this.parseExpression());
-		} while (this.matchPunctuation(','));
-		return args;
-	}
-
-	private parsePrimary(): Expression {
-		if (this.match(TokenKind.Integer)) {
-			const token = this.previous();
-			return {
-				kind: 'LiteralExpr',
+				kind: 'NumberExpr',
 				value: Number(token.lexeme),
-				literalType: 'int',
 				range: token.range,
-			};
+			} satisfies NumberExpr;
 		}
-		if (this.match(TokenKind.Boolean)) {
-			const token = this.previous();
-			return {
-				kind: 'LiteralExpr',
-				value: token.lexeme === 'true',
-				literalType: 'bool',
-				range: token.range,
-			};
+
+		if (this.check(TokenKind.Identifier)) {
+			return this.parseIdentifierExpr();
 		}
-		if (this.match(TokenKind.Identifier)) {
-			const token = this.previous();
+
+		if (this.checkPunctuation('(')) {
+			this.advance();
+			const expr = this.parseExpression();
+			if (!expr) {
+				return undefined;
+			}
+			if (!this.consumePunctuation(')')) {
+				return undefined;
+			}
+			return expr;
+		}
+
+		if (this.checkPunctuation('[')) {
+			return this.parseTensorLiteral();
+		}
+
+		this.error('Expected expression', this.current().range);
+		return undefined;
+	}
+
+	private parseIdentifierExpr(): Expression | undefined {
+		const token = this.consume(TokenKind.Identifier, 'Expected identifier');
+
+		if (!this.checkPunctuation('(')) {
 			return {
 				kind: 'IdentifierExpr',
 				name: token.lexeme,
@@ -409,26 +303,89 @@ class Parser {
 				range: token.range,
 			};
 		}
-		if (this.matchPunctuation('(')) {
-			const expr = this.parseExpression();
-			const close = this.consumePunctuation(')');
-			return {
-				...expr,
-				range: { start: this.previous().range.start, end: close.range.end },
-			};
+
+		this.advance();
+		const args: Expression[] = [];
+		if (!this.checkPunctuation(')')) {
+			do {
+				const arg = this.parseExpression();
+				if (!arg) {
+					return undefined;
+				}
+				args.push(arg);
+			} while (this.matchPunctuation(','));
 		}
 
-		const token = this.current();
-		this.error('Expected expression', token.range);
-		throw new Error('Expected expression');
+		const close = this.consumePunctuation(')');
+		if (!close) {
+			return undefined;
+		}
+
+		return {
+			kind: 'CallExpr',
+			callee: token.lexeme,
+			calleeRange: token.range,
+			args,
+			range: { start: token.range.start, end: close.range.end },
+		};
 	}
 
-	private consumeType(message: string): Token {
-		if (this.checkType()) {
-			return this.advance();
+	private parseTensorLiteral(): TensorLiteralExpr | undefined {
+		const start = this.consumePunctuation('[').range.start;
+
+		const elements: Expression[] = [];
+		const dims: number[] = [];
+
+		if (!this.checkPunctuation(']')) {
+			do {
+				if (this.checkPunctuation('[')) {
+					const nested = this.parseTensorLiteral();
+					if (!nested) {
+						return undefined;
+					}
+					elements.push(nested);
+				} else if (this.check(TokenKind.Number)) {
+					const token = this.advance();
+					elements.push({
+						kind: 'NumberExpr',
+						value: Number(token.lexeme),
+						range: token.range,
+					} satisfies NumberExpr);
+				} else {
+					this.error('Expected number or nested tensor literal', this.current().range);
+					return undefined;
+				}
+			} while (this.matchPunctuation(','));
 		}
-		this.error(message, this.current().range);
-		throw new Error(message);
+
+		const close = this.consumePunctuation(']');
+		if (!close) {
+			return undefined;
+		}
+
+		if (elements.length === 0) {
+			this.error('Tensor literal cannot be empty', { start, end: close.range.end });
+			return undefined;
+		}
+
+		dims.push(elements.length);
+		const nested = elements.filter((element): element is TensorLiteralExpr => element.kind === 'TensorLiteralExpr');
+		if (nested.length > 0) {
+			const firstDims = nested[0].dims;
+			for (const element of nested) {
+				if (element.dims.join(',') !== firstDims.join(',')) {
+					this.error('Tensor literal must have uniform nested dimensions', element.range);
+				}
+			}
+			dims.push(...firstDims);
+		}
+
+		return {
+			kind: 'TensorLiteralExpr',
+			elements,
+			dims,
+			range: { start, end: close.range.end },
+		};
 	}
 
 	private consume(kind: TokenKind, message: string): Token {
@@ -455,16 +412,8 @@ class Parser {
 		throw new Error(`Expected '${value}'`);
 	}
 
-	private match(kind: TokenKind): boolean {
-		if (this.check(kind)) {
-			this.advance();
-			return true;
-		}
-		return false;
-	}
-
-	private matchKeyword(keyword: string): boolean {
-		if (this.checkKeyword(keyword)) {
+	private matchOperator(value: string): boolean {
+		if (this.checkOperator(value)) {
 			this.advance();
 			return true;
 		}
@@ -479,30 +428,8 @@ class Parser {
 		return false;
 	}
 
-	private matchOperator(value: string): boolean {
-		if (this.checkOperator(value)) {
-			this.advance();
-			return true;
-		}
-		return false;
-	}
-
-	private matchOperators(values: string[]): boolean {
-		for (const value of values) {
-			if (this.checkOperator(value)) {
-				this.advance();
-				return true;
-			}
-		}
-		return false;
-	}
-
 	private check(kind: TokenKind): boolean {
 		return this.current().kind === kind;
-	}
-
-	private checkType(): boolean {
-		return this.current().kind === TokenKind.Type;
 	}
 
 	private checkKeyword(keyword: string): boolean {
@@ -543,7 +470,7 @@ class Parser {
 	private synchronizeTopLevel(): void {
 		this.advance();
 		while (!this.isAtEnd()) {
-			if (this.checkType()) {
+			if (this.checkKeyword('def')) {
 				return;
 			}
 			this.advance();
@@ -553,10 +480,28 @@ class Parser {
 	private synchronizeStatement(): void {
 		this.advance();
 		while (!this.isAtEnd()) {
-			if (this.checkPunctuation(';') || this.checkPunctuation('}') || this.checkType() || this.checkKeyword('if') || this.checkKeyword('while') || this.checkKeyword('return')) {
+			if (this.checkPunctuation(';') || this.checkPunctuation('}') || this.checkKeyword('var') || this.checkKeyword('return')) {
 				return;
 			}
 			this.advance();
 		}
+	}
+}
+
+function getOperatorPrecedence(token: Token): number {
+	if (token.kind !== TokenKind.Operator) {
+		return -1;
+	}
+	switch (token.lexeme) {
+		case '+':
+		case '-':
+			return 20;
+		case '*':
+		case '/':
+			return 40;
+		case '@':
+			return 50;
+		default:
+			return -1;
 	}
 }

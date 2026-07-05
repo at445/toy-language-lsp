@@ -1,5 +1,3 @@
-export type TypeName = 'int' | 'void' | 'bool';
-
 export interface SourceRange {
 	start: number;
 	end: number;
@@ -13,8 +11,6 @@ export interface Program {
 
 export interface FunctionDecl {
 	kind: 'FunctionDecl';
-	type: TypeName;
-	typeRange: SourceRange;
 	name: string;
 	nameRange: SourceRange;
 	params: Parameter[];
@@ -24,8 +20,6 @@ export interface FunctionDecl {
 
 export interface Parameter {
 	kind: 'Parameter';
-	type: TypeName;
-	typeRange: SourceRange;
 	name: string;
 	nameRange: SourceRange;
 	range: SourceRange;
@@ -37,45 +31,20 @@ export interface Block {
 	range: SourceRange;
 }
 
-export type Statement =
-	| Block
-	| VarDecl
-	| AssignStmt
-	| IfStmt
-	| WhileStmt
-	| ReturnStmt
-	| ExprStmt;
+export type Statement = VarDecl | ReturnStmt | ExprStmt;
+
+export interface TensorType {
+	kind: 'TensorType';
+	shape: number[];
+	range: SourceRange;
+}
 
 export interface VarDecl {
 	kind: 'VarDecl';
-	type: TypeName;
-	typeRange: SourceRange;
 	name: string;
 	nameRange: SourceRange;
-	initializer?: Expression;
-	range: SourceRange;
-}
-
-export interface AssignStmt {
-	kind: 'AssignStmt';
-	name: string;
-	nameRange: SourceRange;
-	value: Expression;
-	range: SourceRange;
-}
-
-export interface IfStmt {
-	kind: 'IfStmt';
-	condition: Expression;
-	thenBranch: Statement;
-	elseBranch?: Statement;
-	range: SourceRange;
-}
-
-export interface WhileStmt {
-	kind: 'WhileStmt';
-	condition: Expression;
-	body: Statement;
+	tensorType?: TensorType;
+	initializer: Expression;
 	range: SourceRange;
 }
 
@@ -92,11 +61,24 @@ export interface ExprStmt {
 }
 
 export type Expression =
+	| NumberExpr
+	| TensorLiteralExpr
 	| BinaryExpr
-	| UnaryExpr
 	| CallExpr
-	| IdentifierExpr
-	| LiteralExpr;
+	| IdentifierExpr;
+
+export interface NumberExpr {
+	kind: 'NumberExpr';
+	value: number;
+	range: SourceRange;
+}
+
+export interface TensorLiteralExpr {
+	kind: 'TensorLiteralExpr';
+	elements: Expression[];
+	dims: number[];
+	range: SourceRange;
+}
 
 export interface BinaryExpr {
 	kind: 'BinaryExpr';
@@ -107,17 +89,10 @@ export interface BinaryExpr {
 	range: SourceRange;
 }
 
-export interface UnaryExpr {
-	kind: 'UnaryExpr';
-	operator: string;
-	operand: Expression;
-	operatorRange: SourceRange;
-	range: SourceRange;
-}
-
 export interface CallExpr {
 	kind: 'CallExpr';
-	callee: Expression;
+	callee: string;
+	calleeRange: SourceRange;
 	args: Expression[];
 	range: SourceRange;
 }
@@ -129,9 +104,10 @@ export interface IdentifierExpr {
 	range: SourceRange;
 }
 
-export interface LiteralExpr {
-	kind: 'LiteralExpr';
-	value: number | boolean;
-	literalType: 'int' | 'bool';
-	range: SourceRange;
+export function formatTensorType(type: TensorType | undefined, inferredDims?: number[]): string {
+	const shape = type?.shape ?? inferredDims ?? [];
+	if (shape.length === 0) {
+		return 'tensor<f64>';
+	}
+	return `tensor<${shape.join('x')}xf64>`;
 }

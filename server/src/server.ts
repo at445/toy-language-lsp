@@ -14,6 +14,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { analyzeDocument, DocumentAnalysis } from './analysis/analyze';
 import { AnalysisDiagnostic } from './analysis/diagnostics';
 import { findDefinition } from './features/definition';
+import { findHover } from './features/hover';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -23,6 +24,7 @@ connection.onInitialize((): InitializeResult => ({
 	capabilities: {
 		textDocumentSync: TextDocumentSyncKind.Incremental,
 		definitionProvider: true,
+		hoverProvider: true,
 		diagnosticProvider: {
 			interFileDependencies: false,
 			workspaceDiagnostics: false,
@@ -62,6 +64,20 @@ connection.onDefinition((params: TextDocumentPositionParams) => {
 	}
 
 	return findDefinition(document, analysis.program, params.position);
+});
+
+connection.onHover((params) => {
+	const document = documents.get(params.textDocument.uri);
+	if (!document) {
+		return null;
+	}
+
+	const analysis = getAnalysis(document);
+	if (!analysis.program) {
+		return null;
+	}
+
+	return findHover(document, analysis.program, params.position);
 });
 
 documents.listen(connection);

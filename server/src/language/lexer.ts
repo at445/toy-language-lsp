@@ -1,5 +1,5 @@
 import { SourceRange } from './ast';
-import { KEYWORDS, OPERATORS, PUNCTUATION, Token, TokenKind, TYPES } from './tokens';
+import { KEYWORDS, OPERATORS, PUNCTUATION, Token, TokenKind } from './tokens';
 
 export interface LexError {
 	message: string;
@@ -29,9 +29,12 @@ export function lex(source: string): LexResult {
 			continue;
 		}
 
-		if (ch === '/' && source[index + 1] === '/') {
-			const start = index;
-			index += 2;
+		if (ch === '#' || (ch === '/' && source[index + 1] === '/')) {
+			if (ch === '/') {
+				index += 2;
+			} else {
+				index++;
+			}
 			while (index < source.length && source[index] !== '\n') {
 				index++;
 			}
@@ -51,13 +54,13 @@ export function lex(source: string): LexResult {
 			continue;
 		}
 
-		if (isDigit(ch)) {
+		if (isDigit(ch) || (ch === '.' && isDigit(source[index + 1] ?? ''))) {
 			const start = index;
-			while (index < source.length && isDigit(source[index])) {
+			while (index < source.length && (isDigit(source[index]) || source[index] === '.')) {
 				index++;
 			}
 			const lexeme = source.slice(start, index);
-			tokens.push(makeToken(TokenKind.Integer, lexeme, start, index));
+			tokens.push(makeToken(TokenKind.Number, lexeme, start, index));
 			continue;
 		}
 
@@ -67,11 +70,7 @@ export function lex(source: string): LexResult {
 				index++;
 			}
 			const lexeme = source.slice(start, index);
-			if (TYPES.has(lexeme)) {
-				tokens.push(makeToken(TokenKind.Type, lexeme, start, index));
-			} else if (lexeme === 'true' || lexeme === 'false') {
-				tokens.push(makeToken(TokenKind.Boolean, lexeme, start, index));
-			} else if (KEYWORDS.has(lexeme)) {
+			if (KEYWORDS.has(lexeme)) {
 				tokens.push(makeToken(TokenKind.Keyword, lexeme, start, index));
 			} else {
 				tokens.push(makeToken(TokenKind.Identifier, lexeme, start, index));
