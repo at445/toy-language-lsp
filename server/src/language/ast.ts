@@ -3,6 +3,15 @@ export interface SourceRange {
 	end: number;
 }
 
+export type ShapeDim = number | 'dynamic';
+
+export interface TensorType {
+	kind: 'TensorType';
+	rank: 'unranked' | 'ranked';
+	shape: ShapeDim[];
+	range: SourceRange;
+}
+
 export interface Program {
 	kind: 'Program';
 	functions: FunctionDecl[];
@@ -14,6 +23,7 @@ export interface FunctionDecl {
 	name: string;
 	nameRange: SourceRange;
 	params: Parameter[];
+	returnType?: TensorType;
 	body: Block;
 	range: SourceRange;
 }
@@ -22,6 +32,7 @@ export interface Parameter {
 	kind: 'Parameter';
 	name: string;
 	nameRange: SourceRange;
+	tensorType?: TensorType;
 	range: SourceRange;
 }
 
@@ -32,12 +43,6 @@ export interface Block {
 }
 
 export type Statement = VarDecl | ReturnStmt | ExprStmt;
-
-export interface TensorType {
-	kind: 'TensorType';
-	shape: number[];
-	range: SourceRange;
-}
 
 export interface VarDecl {
 	kind: 'VarDecl';
@@ -104,10 +109,44 @@ export interface IdentifierExpr {
 	range: SourceRange;
 }
 
-export function formatTensorType(type: TensorType | undefined, inferredDims?: number[]): string {
-	const shape = type?.shape ?? inferredDims ?? [];
-	if (shape.length === 0) {
+export function defaultUnrankedTensorType(range: SourceRange): TensorType {
+	return {
+		kind: 'TensorType',
+		rank: 'unranked',
+		shape: [],
+		range,
+	};
+}
+
+export function effectiveTensorType(type: TensorType | undefined, fallbackRange: SourceRange): TensorType {
+	return type ?? defaultUnrankedTensorType(fallbackRange);
+}
+
+export function formatTensorType(type: TensorType | undefined, fallbackRange?: SourceRange): string {
+	const resolved = type ?? (fallbackRange ? defaultUnrankedTensorType(fallbackRange) : undefined);
+	if (!resolved) {
+		return 'tensor<*xf64>';
+	}
+	if (resolved.rank === 'unranked') {
+		return 'tensor<*xf64>';
+	}
+	if (resolved.shape.length === 0) {
 		return 'tensor<f64>';
 	}
-	return `tensor<${shape.join('x')}xf64>`;
+	const rendered = resolved.shape.map((dim) => (dim === 'dynamic' ? '?' : String(dim))).join('x');
+	return `tensor<${rendered}xf64>`;
+}
+
+export function describeTensorType(type: TensorType | undefined, fallbackRange: SourceRange): string {
+	const resolved = effectiveTensorType(type, fallbackRange);
+	if (!type) {
+		return `${formatTensorType(resolved)} (default unranked)`;
+	}
+	if (resolved.rank === 'unranked') {
+		return `${formatTensorType(resolved)} (unranked)`;
+	}
+	if (resolved.shape.some((dim) => dim === 'dynamic')) {
+		return `${formatTensorType(resolved)} (dynamic shape)`;
+	}
+	return `${formatTensorType(resolved)} (static shape)`;
 }

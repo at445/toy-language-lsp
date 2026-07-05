@@ -1,0 +1,21 @@
+# Function signatures support TensorType on parameters and return values.
+# - omitted type: default unranked tensor
+# - <2, 3>: all-static ranked shape
+# - <2, ?>: dynamic shape
+# - <>: explicit unranked tensor
+
+def infer(x, y) {
+  return x + y;
+}
+
+def static_matmul(a<2, 3>, b<3, 2>) -> <2, 2> {
+  return a @ b;
+}
+
+def dynamic_batch(mat<2, ?>, vec<?>) -> <?> {
+  return mat @ vec;
+}
+
+def explicit_unranked(input<>, bias) -> <> {
+  return input + bias;
+}

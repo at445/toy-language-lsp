@@ -40,6 +40,7 @@ export function collectDiagnostics(
 
 	diagnostics.push(...checkDuplicateFunctions(program));
 	for (const fn of program.functions) {
+		diagnostics.push(...checkFunctionSignature(fn));
 		diagnostics.push(...checkBlock(fn.body, fn, symbolTable, new Map()));
 	}
 
@@ -58,6 +59,22 @@ function checkDuplicateFunctions(program: Program): AnalysisDiagnostic[] {
 			});
 		}
 		seen.add(fn.name);
+	}
+	return diagnostics;
+}
+
+function checkFunctionSignature(fn: FunctionDecl): AnalysisDiagnostic[] {
+	const diagnostics: AnalysisDiagnostic[] = [];
+	const seen = new Set<string>();
+	for (const param of fn.params) {
+		if (seen.has(param.name)) {
+			diagnostics.push({
+				message: `Duplicate parameter '${param.name}'`,
+				range: param.nameRange,
+				severity: 'error',
+			});
+		}
+		seen.add(param.name);
 	}
 	return diagnostics;
 }
@@ -199,15 +216,30 @@ export function findIdentifierAtOffset(text: string, offset: number): { name: st
 
 export function getTensorTypeAtOffset(program: Program, offset: number): TensorType | undefined {
 	for (const fn of program.functions) {
+		if (fn.returnType && containsOffset(fn.returnType.range, offset)) {
+			return fn.returnType;
+		}
+
+		for (const param of fn.params) {
+			if (param.tensorType && containsOffset(param.tensorType.range, offset)) {
+				return param.tensorType;
+			}
+		}
+
 		if (offset < fn.range.start || offset > fn.range.end) {
 			continue;
 		}
+
 		const type = findTensorTypeInBlock(fn.body, offset);
 		if (type) {
 			return type;
 		}
 	}
 	return undefined;
+}
+
+function containsOffset(range: SourceRange, offset: number): boolean {
+	return offset >= range.start && offset <= range.end;
 }
 
 function findTensorTypeInBlock(block: Block, offset: number): TensorType | undefined {

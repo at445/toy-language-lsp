@@ -28,8 +28,9 @@ export const PUNCTUATION = new Set([
 	';',
 	'<',
 	'>',
+	'?',
 ]);
 
-export const OPERATORS = ['@', '+', '-', '*', '/', '='];
+export const OPERATORS = ['->', '@', '+', '-', '*', '/', '='];
 
 export const BUILTIN_CALLS = new Set(['print', 'transpose']);

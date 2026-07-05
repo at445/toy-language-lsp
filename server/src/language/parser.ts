@@ -70,29 +70,60 @@ class Parser {
 		const params: Parameter[] = [];
 		if (!this.checkPunctuation(')')) {
 			do {
-				const paramToken = this.consume(TokenKind.Identifier, 'Expected parameter name');
-				params.push({
-					kind: 'Parameter',
-					name: paramToken.lexeme,
-					nameRange: paramToken.range,
-					range: paramToken.range,
-				});
+				const param = this.parseParameter();
+				if (!param) {
+					return undefined;
+				}
+				params.push(param);
 			} while (this.matchPunctuation(','));
 		}
 
 		this.consumePunctuation(')');
+
+		let returnType: TensorType | undefined;
+		if (this.matchOperator('->')) {
+			returnType = this.parseTensorType();
+			if (!returnType) {
+				return undefined;
+			}
+		}
+
 		const body = this.parseBlock();
 		if (!body) {
 			return undefined;
 		}
 
+		const end = body.range.end;
 		return {
 			kind: 'FunctionDecl',
 			name: nameToken.lexeme,
 			nameRange: nameToken.range,
 			params,
+			returnType,
 			body,
-			range: { start, end: body.range.end },
+			range: { start, end },
+		};
+	}
+
+	private parseParameter(): Parameter | undefined {
+		const nameToken = this.consume(TokenKind.Identifier, 'Expected parameter name');
+		let tensorType: TensorType | undefined;
+		if (this.checkPunctuation('<')) {
+			tensorType = this.parseTensorType();
+			if (!tensorType) {
+				return undefined;
+			}
+		}
+
+		return {
+			kind: 'Parameter',
+			name: nameToken.lexeme,
+			nameRange: nameToken.range,
+			tensorType,
+			range: {
+				start: nameToken.range.start,
+				end: tensorType?.range.end ?? nameToken.range.end,
+			},
 		};
 	}
 
@@ -187,21 +218,40 @@ class Parser {
 	private parseTensorType(): TensorType | undefined {
 		const start = this.consumePunctuation('<').range.start;
 
-		const shape: number[] = [];
-		while (this.check(TokenKind.Number)) {
-			shape.push(Number(this.advance().lexeme));
+		if (this.checkPunctuation('>')) {
+			const close = this.consumePunctuation('>');
+			return {
+				kind: 'TensorType',
+				rank: 'unranked',
+				shape: [],
+				range: { start, end: close.range.end },
+			};
+		}
+
+		const shape: Array<number | 'dynamic'> = [];
+		while (!this.checkPunctuation('>') && !this.isAtEnd()) {
+			if (this.checkPunctuation('?')) {
+				shape.push('dynamic');
+				this.advance();
+			} else if (this.check(TokenKind.Number)) {
+				shape.push(Number(this.advance().lexeme));
+			} else {
+				this.error("Expected '?' or number in tensor shape", this.current().range);
+				return undefined;
+			}
+
 			if (this.checkPunctuation(',')) {
 				this.advance();
+			} else if (!this.checkPunctuation('>')) {
+				this.error("Expected ',' or '>' in tensor shape", this.current().range);
+				return undefined;
 			}
 		}
 
 		const close = this.consumePunctuation('>');
-		if (!close) {
-			return undefined;
-		}
-
 		return {
 			kind: 'TensorType',
+			rank: 'ranked',
 			shape,
 			range: { start, end: close.range.end },
 		};

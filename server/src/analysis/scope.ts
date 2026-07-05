@@ -5,6 +5,7 @@ import {
 	Program,
 	SourceRange,
 	Statement,
+	TensorType,
 	VarDecl,
 } from '../language/ast';
 
@@ -84,9 +85,28 @@ function containsOffset(range: SourceRange, offset: number): boolean {
 export function findParameterAtOffset(program: Program, offset: number): Parameter | undefined {
 	for (const fn of program.functions) {
 		for (const param of fn.params) {
-			if (containsOffset(param.nameRange, offset)) {
+			if (containsOffset(param.nameRange, offset) || (param.tensorType && containsOffset(param.tensorType.range, offset))) {
 				return param;
 			}
+		}
+	}
+	return undefined;
+}
+
+export function findFunctionAtOffset(program: Program, offset: number): FunctionDecl | undefined {
+	for (const fn of program.functions) {
+		const signatureEnd = fn.body.range.start;
+		if (offset >= fn.range.start && offset < signatureEnd) {
+			return fn;
+		}
+	}
+	return undefined;
+}
+
+export function findReturnTypeAtOffset(program: Program, offset: number): TensorType | undefined {
+	for (const fn of program.functions) {
+		if (fn.returnType && containsOffset(fn.returnType.range, offset)) {
+			return fn.returnType;
 		}
 	}
 	return undefined;
